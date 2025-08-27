@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Stickman 1v1 Gun Duel</title>
+  <style>
+    body {
+      background: #262425;
+      color: #fdf8f0;
+      font-family: sans-serif;
+      text-align: center;
+      margin: 0;
+      user-select: none;
+    }
+    #gameArea {
+      display: inline-block;
+      background: #2d2c27;
+      padding: 14px;
+      border: 2px solid #aea693;
+      margin: 20px;
+    }
+    canvas {
+      background: #131211;
+      border: 2px solid #aea693;
+      display: block;
+      margin: 0 auto;
+    }
+    .bar-container {
+      margin: 6px 0;
+      font-size: 0.95em;
+    }
+    progress {
+      width: 280px;
+      height: 14px;
+      appearance: none;
+      -webkit-appearance: none;
+    }
+    progress::-webkit-progress-bar { background: #3a382e; border-radius: 4px; }
+    progress::-webkit-progress-value { border-radius: 4px; }
+    progress[data-player="1"]::-webkit-progress-value { background: #10c4f6; }
+    progress[data-player="2"]::-webkit-progress-value { background: #f62950; }
+    #msgBox {
+      height: 1.4em;
+      margin: 6px;
+    }
+    button {
+      margin: 6px 8px;
+      padding: 8px 18px;
+      font-size: 1em;
+      background: #4e4b41;
+      color: #fff;
+      border: none;
+      border-radius: 3px;
+      cursor: pointer;
+    }
+    button:hover { background: #6b685e; }
+    button:focus { outline: none; }
+  </style>
+</head>
+<body>
+
+  <div id="gameArea">
+    <h2>Stickman Gun Duel<br>Player 1 (A/D + W) vs Player 2 (←/→ + ↑)</h2>
+    <canvas id="c" width="780" height="400"></canvas>
+    <div class="bar-container">
+      Player 1 HP <progress id="hp1" data-player="1" value="100" max="100"></progress>
+    </div>
+    <div class="bar-container">
+      Player 2 HP <progress id="hp2" data-player="2" value="100" max="100"></progress>
+    </div>
+    <div id="msgBox">Use the keys to move & fire—first to zero wins.</div>
+    <button id="rematchBtn">Rematch</button>
+    <button id="restartBtn">Restart Game</button>
+  </div>
+
+<script>
+
+  const canvas = document.getElementById('c'),
+        ctx = canvas.getContext('2d');
+  const hp1El = document.getElementById('hp1'),
+        hp2El = document.getElementById('hp2');
+  const msgBox = document.getElementById('msgBox');
+  const rematchBtn = document.getElementById('rematchBtn'),
+        restartBtn = document.getElementById('restartBtn');
+
+  const MAX_HP = 100,
+        PLAYER_SPEED = 120,
+        BULLET_SPEED = 300;
+  const BULLET_COOLDOWN = 500;
+  const SIZE_INC = 0.2;
+
+  let state = {
+    p1: { x: 200, y: 260, scale: 1, wins: 0, dir: 1, lastShot: 0 },
+    p2: { x: 580, y: 260, scale: 1, wins: 0, dir: -1, lastShot: 0 },
+    hp1: MAX_HP, hp2: MAX_HP,
+    bullets: [], lastTime: null,
+    gameOver: false, keys: {}
+  };
+
+  window.addEventListener('keydown', e => { state.keys[e.key] = true; });
+  window.addEventListener('keyup',   e => { state.keys[e.key] = false; });
+
+  function resetRound() {
+    state.hp1 = state.hp2 = MAX_HP;
+    state.bullets = [];
+    state.gameOver = false;
+    msgBox.textContent = 'Duel continues!';
+  }
+
+  function restartGame() {
+    state.p1.scale = state.p2.scale = 1;
+    state.p1.wins = state.p2.wins = 0;
+    resetRound();
+  }
+
+  rematchBtn.onclick = resetRound;
+  restartBtn.onclick = restartGame;
+
+  function spawnBullet(shooter, shooterObj, targetX, targetY) {
+    const now = performance.now();
+    if (now - shooterObj.lastShot < BULLET_COOLDOWN || state.gameOver) return;
+    shooterObj.lastShot = now;
+    const startX = shooterObj.x + shooterObj.dir * 30 * shooterObj.scale;
+    const startY = shooterObj.y - 40 * shooterObj.scale;
+    const dx = targetX - startX, dy = targetY - startY;
+    const dist = Math.hypot(dx, dy) || 1;
+    state.bullets.push({
+      shooter,
+      x: startX,
+      y: startY,
+      vx: (dx / dist) * BULLET_SPEED,
+      vy: (dy / dist) * BULLET_SPEED,
+      life: 1.2
+    });
+  }
+
+  function update(ts) {
+    if (!state.lastTime) state.lastTime = ts;
+    const dt = (ts - state.lastTime) / 1000;
+    state.lastTime = ts;
+
+    if (!state.gameOver) {
+      if (state.keys['a'] || state.keys['A'])
+        state.p1.x = Math.max(100, state.p1.x - PLAYER_SPEED * dt);
+      if (state.keys['d'] || state.keys['D'])
+        state.p1.x = Math.min(400, state.p1.x + PLAYER_SPEED * dt);
+      state.p1.dir = state.p1.x < state.p2.x ? 1 : -1;
+      if (state.keys['w'] || state.keys['W'])
+        spawnBullet(1, state.p1, state.p1.x + state.p1.dir * 800, state.p1.y - 40 * state.p1.scale);
+
+      if (state.keys['ArrowLeft'])
+        state.p2.x = Math.max(380, state.p2.x - PLAYER_SPEED * dt);
+      if (state.keys['ArrowRight'])
+        state.p2.x = Math.min(680, state.p2.x + PLAYER_SPEED * dt);
+      state.p2.dir = state.p2.x > state.p1.x ? -1 : 1;
+      if (state.keys['ArrowUp'])
+        spawnBullet(2, state.p2, state.p2.x + state.p2.dir * 800, state.p2.y - 40 * state.p2.scale);
+    }
+
+    state.bullets = state.bullets.filter(b => {
+      b.life -= dt;
+      if (b.life <= 0) return false;
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+
+      const target = b.shooter === 1 ? state.p2 : state.p1;
+      const collided =
+        Math.abs(b.x - target.x) < 20 * target.scale &&
+        Math.abs(b.y - (target.y - 40 * target.scale)) < 40 * target.scale;
+
+      if (collided && !state.gameOver) {
+        if (b.shooter === 1) state.hp2 -= 20;
+        else state.hp1 -= 20;
+        b.life = 0;
+        if (state.hp1 <= 0 || state.hp2 <= 0) {
+          state.gameOver = true;
+          const winner = state.hp1 <= 0 ? 2 : 1;
+          msgBox.textContent = `🎯 Player ${winner} wins!`;
+          if (winner === 1) {
+            state.p1.wins++;
+            state.p1.scale = 1 + state.p1.wins * SIZE_INC;
+          } else {
+            state.p2.wins++;
+            state.p2.scale = 1 + state.p2.wins * SIZE_INC;
+          }
+        }
+      }
+      return true;
+    });
+
+    hp1El.value = Math.max(0, state.hp1);
+    hp2El.value = Math.max(0, state.hp2);
+
+    drawScene();
+    requestAnimationFrame(update);
+  }
+
+  function drawScene() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    drawStick(ctx, state.p1);
+    drawStick(ctx, state.p2);
+
+    ctx.lineCap = 'round';
+    state.bullets.forEach(b => {
+      const alpha = Math.min(1, b.life * 2);
+      ctx.strokeStyle = `rgba(255, 224, 128, ${alpha})`;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(b.x, b.y);
+      ctx.lineTo(b.x - b.vx * 0.04, b.y - b.vy * 0.04);
+      ctx.stroke();
+    });
+  }
+
+  function drawStick(ctx, p) {
+    const sway = Math.sin(performance.now() / 200 + p.wins * 0.7) * 4 * p.scale;
+    ctx.save();
+    ctx.translate(p.x, p.y + sway);
+    ctx.scale(p.dir * p.scale, p.scale);
+
+    // Draw torso
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(0, -50);
+    ctx.lineTo(0, 0);
+
+    // ─── Added only these two lines: simple comic penis under torso
+    ctx.moveTo(0, 2);
+    ctx.lineTo(0, 14);
+
+    // Draw arm + gun
+    ctx.moveTo(0, -50);
+    ctx.lineTo(25, -55);
+    ctx.stroke();
+
+    // Draw gun muzzle
+    ctx.strokeStyle = '#ccc';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(25, -55);
+    ctx.lineTo(45, -55);
+    ctx.stroke();
+
+    // Draw legs
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(15, 30);
+    ctx.moveTo(0, 0);
+    ctx.lineTo(-15, 30);
+    ctx.stroke();
+
+    // Draw head
+    ctx.beginPath();
+    ctx.arc(0, -64, 18, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  requestAnimationFrame(update);
+</script>
+
+</body>
+</html>
